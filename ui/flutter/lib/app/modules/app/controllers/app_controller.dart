@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:get/get.dart';
+import 'package:lecle_downloads_path_provider/lecle_downloads_path_provider.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -43,6 +44,12 @@ const unixSocketPath = 'gopeed.sock';
 
 const allTrackerSubscribeUrls = <String>[];
 const allTrackerSubscribeUrlCdns = <String, List<String>>{};
+const _builtInCategoryFolderNames = <String, String>{
+  'categoryMusic': '音乐',
+  'categoryVideo': '视频',
+  'categoryDocument': '文档',
+  'categoryProgram': '程序',
+};
 
 /// Represents a task that is pending URL update via listen mode.
 class PendingUpdateTask {
@@ -588,22 +595,18 @@ class AppController extends GetxController with WindowListener, TrayListener {
     }
 
     if (config.downloadDir.isEmpty) {
-      if (Util.isDesktop()) {
-        config.downloadDir = (await getDownloadsDirectory())?.path ?? "./";
-      } else if (Util.isAndroid()) {
-        config.downloadDir = (await getExternalStorageDirectory())?.path ??
-            (await getApplicationDocumentsDirectory()).path;
-      } else if (Util.isIOS()) {
-        config.downloadDir = (await getApplicationDocumentsDirectory()).path;
-      } else {
-        config.downloadDir = './';
-      }
+      config.downloadDir = await _getDefaultDownloadDir();
+      configChanged = true;
+    } else if (Util.isAndroid() && await _migrateAndroidDownloadDir()) {
       configChanged = true;
     }
 
     // Initialize default download categories if empty
     if (extra.downloadCategories.isEmpty) {
       _initDefaultDownloadCategories();
+      configChanged = true;
+    } else if (Util.isAndroid() &&
+        await _migrateBuiltInDownloadCategoryPaths()) {
       configChanged = true;
     }
 
@@ -626,34 +629,106 @@ class AppController extends GetxController with WindowListener, TrayListener {
     final extra = downloaderConfig.value.extra;
     final downloadDir = downloaderConfig.value.downloadDir;
 
-    // Add default built-in categories with i18n keys
-    // No need to set initial name value, it will be retrieved via nameKey
-    extra.downloadCategories = [
-      DownloadCategory(
+    extra.downloadCategories =
+        _builtInCategoryFolderNames.entries.map((entry) {
+      return DownloadCategory(
         name: '',
-        path: path.join(downloadDir, 'Music'),
+        path: path.join(downloadDir, entry.value),
         isBuiltIn: true,
-        nameKey: 'categoryMusic',
-      ),
-      DownloadCategory(
-        name: '',
-        path: path.join(downloadDir, 'Video'),
-        isBuiltIn: true,
-        nameKey: 'categoryVideo',
-      ),
-      DownloadCategory(
-        name: '',
-        path: path.join(downloadDir, 'Document'),
-        isBuiltIn: true,
-        nameKey: 'categoryDocument',
-      ),
-      DownloadCategory(
-        name: '',
-        path: path.join(downloadDir, 'Program'),
-        isBuiltIn: true,
-        nameKey: 'categoryProgram',
-      ),
-    ];
+        nameKey: entry.key,
+      );
+    }).toList();
+  }
+
+  Future<String> _getDefaultDownloadDir() async {
+    if (Util.isDesktop()) {
+      return (await getDownloadsDirectory())?.path ?? "./";
+    }
+    if (Util.isAndroid()) {
+      return (await DownloadsPath.downloadsDirectory())?.path ??
+          (await getExternalStorageDirectory())?.path ??
+          (await getApplicationDocumentsDirectory()).path;
+    }
+    if (Util.isIOS()) {
+      return (await getApplicationDocumentsDirectory()).path;
+    }
+    return './';
+  }
+
+  Future<bool> _migrateAndroidDownloadDir() async {
+    final downloadDir = (await DownloadsPath.downloadsDirectory())?.path;
+    if (downloadDir == null) {
+      return false;
+    }
+    final currentDir = path.normalize(downloaderConfig.value.downloadDir);
+    final legacyDirs = <String>{
+      path.normalize(path.join(downloadDir, appDownloadFolderName)),
+      if ((await getExternalStorageDirectory())?.path case final externalDir?)
+        path.normalize(externalDir),
+      path.normalize((await getApplicationDocumentsDirectory()).path),
+    };
+    if (legacyDirs.contains(currentDir) &&
+        currentDir != path.normalize(downloadDir)) {
+      downloaderConfig.value.downloadDir = downloadDir;
+      return true;
+    }
+    return false;
+  }
+
+  Future<bool> _migrateBuiltInDownloadCategoryPaths() async {
+    final categories = downloaderConfig.value.extra.downloadCategories;
+    final downloadDir = downloaderConfig.value.downloadDir;
+    final publicDownloadDir = (await DownloadsPath.downloadsDirectory())?.path;
+    final legacyBaseDirs = <String>{
+      downloadDir,
+      if (publicDownloadDir != null) publicDownloadDir,
+      if (publicDownloadDir != null) path.join(publicDownloadDir, appDownloadFolderName),
+      if ((await getExternalStorageDirectory())?.path case final externalDir?)
+        externalDir,
+      (await getApplicationDocumentsDirectory()).path,
+    }.map(path.normalize).toSet();
+
+    var changed = false;
+    for (final category in categories) {
+      final nameKey = category.nameKey;
+      if (!category.isBuiltIn || nameKey == null) {
+        continue;
+      }
+      final targetFolder = _builtInCategoryFolderNames[nameKey];
+      if (targetFolder == null) {
+        continue;
+      }
+      final targetPath = path.join(downloadDir, targetFolder);
+      if (_isLegacyBuiltInCategoryPath(category.path, nameKey, legacyBaseDirs) &&
+          path.normalize(category.path) != path.normalize(targetPath)) {
+        category.path = targetPath;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  bool _isLegacyBuiltInCategoryPath(
+    String categoryPath,
+    String nameKey,
+    Set<String> legacyBaseDirs,
+  ) {
+    final legacyFolderNames = switch (nameKey) {
+      'categoryMusic' => const ['Music', '音乐'],
+      'categoryVideo' => const ['Video', '视频'],
+      'categoryDocument' => const ['Document', '文档'],
+      'categoryProgram' => const ['Program', '程序'],
+      _ => const <String>[],
+    };
+    final normalizedPath = path.normalize(categoryPath);
+    for (final baseDir in legacyBaseDirs) {
+      for (final folderName in legacyFolderNames) {
+        if (normalizedPath == path.normalize(path.join(baseDir, folderName))) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   void _initDefaultGithubMirrors() {
