@@ -15,6 +15,7 @@ import '../../../../api/model/create_task_batch.dart';
 import '../../../../api/model/downloader_config.dart';
 import '../../../../api/model/options.dart';
 import '../../../../api/model/request.dart';
+import '../../../../app/constants/fork_config.dart';
 import '../../../../api/model/resolve_result.dart';
 import '../../../../api/model/resolve_task.dart';
 import '../../../../api/model/task.dart';
@@ -874,7 +875,10 @@ class CreateView extends GetView<CreateController> {
         2. Muli line urls
         */
         final isMultiLine = urls.length > 1;
-        final isDirect = controller.directDownload.value || isMultiLine;
+        final isSingleMagnet = !isMultiLine &&
+            submitUrl.trimLeft().toLowerCase().startsWith('magnet:');
+        final isDirect =
+            controller.directDownload.value || isMultiLine || isSingleMagnet;
         final opt = Options(
           name: isMultiLine ? "" : _renameController.text,
           path: _pathController.text,
@@ -1007,9 +1011,12 @@ class CreateView extends GetView<CreateController> {
         }
         break;
       case Protocol.bt:
-        if (_btTrackerController.text.trim().isNotEmpty) {
-          reqExtra = ReqExtraBt()
-            ..trackers = Util.textToLines(_btTrackerController.text);
+        final trackers = <String>{
+          ...builtInBtTrackers,
+          ...Util.textToLines(_btTrackerController.text),
+        }.where((tracker) => tracker.trim().isNotEmpty).toList();
+        if (trackers.isNotEmpty) {
+          reqExtra = ReqExtraBt()..trackers = trackers;
         }
         break;
       case Protocol.ed2k:

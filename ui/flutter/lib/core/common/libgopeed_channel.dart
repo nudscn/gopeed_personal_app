@@ -2,11 +2,12 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import '../../app/constants/fork_config.dart';
 import 'libgopeed_interface.dart';
 import 'start_config.dart';
 
 class LibgopeedChannel implements LibgopeedInterface {
-  static const _channel = MethodChannel('gopeed.com/libgopeed');
+  static const _channel = MethodChannel(appMethodChannel);
 
   @override
   Future<int> start(StartConfig cfg) async {

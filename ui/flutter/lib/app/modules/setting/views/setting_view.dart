@@ -1,13 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:badges/badges.dart' as badges;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:gopeed/app/views/copy_button.dart';
-import 'package:intl/intl.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
@@ -15,7 +13,6 @@ import 'package:window_manager/window_manager.dart';
 import '../../../../api/api.dart' as api;
 import '../../../../api/model/downloader_config.dart';
 import '../../../../database/database.dart';
-import '../../../../util/analytics.dart';
 import '../../../../i18n/message.dart';
 import '../../../../util/input_formatter.dart';
 import '../../../../util/locale_manager.dart';
@@ -23,11 +20,8 @@ import '../../../../util/log_util.dart';
 import '../../../../util/message.dart';
 import '../../../../util/package_info.dart';
 import '../../../../util/scheme_register/scheme_register.dart';
-import '../../../../util/updater.dart';
 import '../../../../util/util.dart';
-import '../../../views/check_list_view.dart';
 import '../../../views/directory_selector.dart';
-import '../../../views/open_in_new.dart';
 import '../../../views/outlined_button_loading.dart';
 import '../../../views/text_button_loading.dart';
 import '../../app/controllers/app_controller.dart';
@@ -404,32 +398,6 @@ class SettingView extends GetView<SettingController> {
       );
     }
 
-    buildBrowserExtension() {
-      return ListTile(
-          title: Text('browserExtension'.tr),
-          subtitle: const Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              OpenInNew(
-                text: "Chrome",
-                url:
-                    "https://chromewebstore.google.com/detail/gopeed/mijpgljlfcapndmchhjffkpckknofcnd",
-              ),
-              SizedBox(width: 10),
-              OpenInNew(
-                text: "Edge",
-                url:
-                    "https://microsoftedge.microsoft.com/addons/detail/dkajnckekendchdleoaenoophcobooce",
-              ),
-              SizedBox(width: 10),
-              OpenInNew(
-                text: "Firefox",
-                url:
-                    "https://addons.mozilla.org/zh-CN/firefox/addon/gopeed-extension",
-              ),
-            ],
-          ).paddingOnly(top: 5));
-    }
 
     // Currently auto startup only support Windows and Linux
     final buildAutoStartup = !Util.isWindows() && !Util.isLinux()
@@ -609,71 +577,10 @@ class SettingView extends GetView<SettingController> {
         ],
       );
     });
-    final buildBtTrackerSubscribeUrls = _buildConfigItem(
-        'subscribeTracker',
-        () => 'items'.trParams(
-            {'count': btExtConfig.trackerSubscribeUrls.length.toString()}),
-        (Key key) {
-      final trackerUpdateController = OutlinedButtonLoadingController();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            height: 200,
-            child: CheckListView(
-              items: allTrackerSubscribeUrls,
-              checked: btExtConfig.trackerSubscribeUrls,
-              onChanged: (value) {
-                btExtConfig.trackerSubscribeUrls = value;
-
-                debounceSave();
-              },
-            ),
-          ),
-          _padding,
-          Row(
-            children: [
-              OutlinedButtonLoading(
-                onPressed: () async {
-                  trackerUpdateController.start();
-                  try {
-                    await appController.trackerUpdate();
-                  } catch (e) {
-                    showErrorMessage('subscribeFail'.tr);
-                  } finally {
-                    trackerUpdateController.stop();
-                  }
-                },
-                controller: trackerUpdateController,
-                child: Text('update'.tr),
-              ),
-              Expanded(
-                child: SwitchListTile(
-                    controlAffinity: ListTileControlAffinity.leading,
-                    value: btExtConfig.autoUpdateTrackers,
-                    onChanged: (bool value) {
-                      downloaderCfg.update((val) {
-                        val!.extra.bt.autoUpdateTrackers = value;
-                      });
-                      debounceSave();
-                    },
-                    title: Text('updateDaily'.tr)),
-              ),
-            ],
-          ),
-          Text('lastUpdate'.trParams({
-            'time': btExtConfig.lastTrackerUpdateTime != null
-                ? DateFormat('yyyy-MM-dd HH:mm:ss')
-                    .format(btExtConfig.lastTrackerUpdateTime!)
-                : ''
-          })),
-        ],
-      );
-    });
+    final buildBtTrackerSubscribeUrls = () => null;
     final buildBtTrackers = _buildConfigItem(
         'addTracker',
-        () => 'items'
-            .trParams({'count': btExtConfig.customTrackers.length.toString()}),
+        () => 'items'.trParams({'count': btConfig.trackers.length.toString()}),
         (Key key) {
       final trackersController = TextEditingController(
           text: btExtConfig.customTrackers.join('\r\n').toString());
@@ -969,77 +876,10 @@ class SettingView extends GetView<SettingController> {
             ));
 
     // about config items start
-    buildHomepage() {
-      const homePage = 'https://gopeed.com';
-      return ListTile(
-        title: Text('homepage'.tr),
-        subtitle: const Text(homePage),
-        onTap: () {
-          launchUrl(Uri.parse(homePage), mode: LaunchMode.externalApplication);
-        },
-      );
-    }
-
     buildVersion() {
-      var hasNewVersion = controller.latestVersion.value != null;
       return ListTile(
-        title: hasNewVersion
-            ? badges.Badge(
-                position: badges.BadgePosition.topStart(start: 36),
-                child: Text('version'.tr))
-            : Text('version'.tr),
+        title: Text('version'.tr),
         subtitle: Text(packageInfo.version),
-        onTap: () {
-          if (hasNewVersion) {
-            showUpdateDialog(context, controller.latestVersion.value!);
-          }
-        },
-      );
-    }
-
-    final buildAutoCheckUpdate = _buildConfigItem(
-        'notifyWhenNewVersion',
-        () =>
-            downloaderCfg.value.extra.notifyWhenNewVersion ? 'on'.tr : 'off'.tr,
-        (Key key) {
-      return Container(
-        alignment: Alignment.centerLeft,
-        child: Switch(
-          value: downloaderCfg.value.extra.notifyWhenNewVersion,
-          onChanged: (bool value) async {
-            downloaderCfg.update((val) {
-              val!.extra.notifyWhenNewVersion = value;
-            });
-            await debounceSave();
-          },
-        ),
-      );
-    });
-
-    final analyticsEnabled = Database.instance.getAnalyticsEnabled().obs;
-    buildAnalyticsEnabled() {
-      return ListTile(
-        title: Text('analyticsEnabled'.tr),
-        subtitle: Text('analyticsEnabledDesc'.tr),
-        trailing: Obx(() => Switch(
-              value: analyticsEnabled.value,
-              onChanged: (bool value) {
-                analyticsEnabled.value = value;
-                Database.instance.saveAnalyticsEnabled(value);
-              },
-            )),
-      );
-    }
-
-    buildThanks() {
-      const thankPage =
-          'https://github.com/GopeedLab/gopeed/graphs/contributors';
-      return ListTile(
-        title: Text('thanks'.tr),
-        subtitle: Text('thanksDesc'.tr),
-        onTap: () {
-          launchUrl(Uri.parse(thankPage), mode: LaunchMode.externalApplication);
-        },
       );
     }
 
@@ -1224,134 +1064,7 @@ class SettingView extends GetView<SettingController> {
     );
 
     // advanced config GitHub mirror items start
-    final buildGithubMirror = _buildConfigItem(
-      'githubMirror',
-      () => downloaderCfg.value.extra.githubMirror.enabled ? 'on'.tr : 'off'.tr,
-      (Key key) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text(
-                  'githubMirrorEnable'.tr,
-                  style: Theme.of(Get.context!).textTheme.bodyMedium,
-                ),
-                const Spacer(),
-                Switch(
-                  value: downloaderCfg.value.extra.githubMirror.enabled,
-                  onChanged: (value) {
-                    downloaderCfg.update((val) {
-                      val!.extra.githubMirror.enabled = value;
-                    });
-                    debounceSave();
-                  },
-                ),
-              ],
-            ),
-            _padding,
-            Text(
-              'githubMirrorDesc'.tr,
-              style: Theme.of(Get.context!).textTheme.bodySmall,
-            ),
-            _padding,
-            // List of existing GitHub mirrors
-            ...downloaderCfg.value.extra.githubMirror.mirrors
-                .where((m) => !m.isDeleted)
-                .toList()
-                .asMap()
-                .entries
-                .map((entry) {
-              // Get the original index in the full list
-              final mirror = entry.value;
-              final index = downloaderCfg.value.extra.githubMirror.mirrors
-                  .indexOf(mirror);
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8.0),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              mirror.url,
-                              style:
-                                  Theme.of(Get.context!).textTheme.bodyMedium,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.edit, size: 20),
-                      tooltip: 'edit'.tr,
-                      onPressed: () {
-                        _showGithubMirrorDialog(
-                            index: index, initialMirror: mirror);
-                      },
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.delete, size: 20),
-                      tooltip: 'delete'.tr,
-                      onPressed: () async {
-                        // Show confirmation dialog
-                        final confirmed = await showDialog<bool>(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                            title: Text('tip'.tr),
-                            content: Text('confirmDelete'.tr),
-                            actions: [
-                              TextButton(
-                                onPressed: () =>
-                                    Navigator.of(context).pop(false),
-                                child: Text('cancel'.tr),
-                              ),
-                              TextButton(
-                                onPressed: () =>
-                                    Navigator.of(context).pop(true),
-                                child: Text('confirm'.tr),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (confirmed != true) return;
-
-                        if (mirror.isBuiltIn) {
-                          // Mark built-in mirror as deleted (logical delete)
-                          downloaderCfg.update((val) {
-                            mirror.isDeleted = true;
-                          });
-                        } else {
-                          // Remove custom mirrors completely (physical delete)
-                          final mirrors = List<GithubMirror>.from(
-                              downloaderCfg.value.extra.githubMirror.mirrors);
-                          mirrors.removeAt(index);
-                          downloaderCfg.update((val) {
-                            val!.extra.githubMirror.mirrors = mirrors;
-                          });
-                        }
-                        await debounceSave();
-                      },
-                    ),
-                  ],
-                ),
-              );
-            }),
-            _padding,
-            // Add button
-            OutlinedButton.icon(
-              onPressed: () {
-                _showGithubMirrorDialog();
-              },
-              icon: const Icon(Icons.add),
-              label: Text('add'.tr),
-            ),
-          ],
-        );
-      },
-    );
+    final buildGithubMirror = () => null;
 
     // advanced config API items start
     final buildApiProtocol = _buildConfigItem(
@@ -1744,7 +1457,6 @@ class SettingView extends GetView<SettingController> {
                                   child: buildAutoTorrentDeleteAfterDownload(),
                                 )),
                             buildAutoDeleteMissingFileTasks(),
-                            buildBrowserExtension(),
                             buildAutoStartup(),
                             buildMenubarMode(),
                             buildDesktopNotification(),
@@ -1805,11 +1517,7 @@ class SettingView extends GetView<SettingController> {
                         Card(
                             child: Column(
                           children: _addDivider([
-                            buildHomepage(),
                             buildVersion(),
-                            buildAutoCheckUpdate(),
-                            if (Config.isConfigured) buildAnalyticsEnabled(),
-                            buildThanks(),
                           ]),
                         )),
                       ]),
@@ -2083,125 +1791,6 @@ class SettingView extends GetView<SettingController> {
             child: Text('confirm'.tr),
           ),
         ],
-      ),
-    );
-  }
-
-  void _showGithubMirrorDialog({int? index, GithubMirror? initialMirror}) {
-    final isEdit = index != null;
-    GithubMirrorType selectedType =
-        initialMirror?.type ?? GithubMirrorType.jsdelivr;
-    final urlController = TextEditingController(text: initialMirror?.url ?? '');
-    final saveController = TextButtonLoadingController();
-    final appController = Get.find<AppController>();
-    final downloaderCfg = appController.downloaderConfig;
-    final formKey = GlobalKey<FormState>();
-
-    showDialog(
-      context: Get.context!,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: Text(isEdit ? 'edit'.tr : 'add'.tr),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<GithubMirrorType>(
-                  value: selectedType,
-                  decoration: InputDecoration(
-                    labelText: 'githubMirrorType'.tr,
-                  ),
-                  onChanged: (value) {
-                    if (value != null) {
-                      setState(() {
-                        selectedType = value;
-                      });
-                    }
-                  },
-                  items: GithubMirrorType.values
-                      .map((type) => DropdownMenuItem(
-                            value: type,
-                            child: Text(type.name),
-                          ))
-                      .toList(),
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: urlController,
-                  decoration: InputDecoration(
-                    labelText: 'githubMirrorUrl'.tr,
-                    hintText: 'githubMirrorUrlHint'.tr,
-                  ),
-                  keyboardType: TextInputType.url,
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'required'.tr;
-                    }
-                    final url = value.trim().toLowerCase();
-                    if (!url.startsWith('http://') &&
-                        !url.startsWith('https://')) {
-                      return 'urlInvalid'.tr;
-                    }
-                    try {
-                      Uri.parse(value.trim());
-                    } catch (e) {
-                      return 'urlInvalid'.tr;
-                    }
-                    return null;
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: Text('cancel'.tr),
-            ),
-            TextButtonLoading(
-              controller: saveController,
-              onPressed: () async {
-                if (!formKey.currentState!.validate()) {
-                  return;
-                }
-                final url = urlController.text.trim();
-                if (url.isEmpty) return;
-
-                saveController.start();
-                try {
-                  // Create new list to avoid unmodifiable list error
-                  final mirrors = List<GithubMirror>.from(
-                      downloaderCfg.value.extra.githubMirror.mirrors);
-
-                  final newMirror = GithubMirror(
-                    type: selectedType,
-                    url: url,
-                  );
-
-                  if (isEdit) {
-                    mirrors[index] = newMirror;
-                  } else {
-                    mirrors.add(newMirror);
-                  }
-
-                  downloaderCfg.update((val) {
-                    val!.extra.githubMirror.mirrors = mirrors;
-                  });
-                  await appController.saveConfig();
-                  if (dialogContext.mounted) {
-                    Navigator.of(dialogContext).pop();
-                  }
-                } catch (e) {
-                  showErrorMessage(e);
-                } finally {
-                  saveController.stop();
-                }
-              },
-              child: Text('confirm'.tr),
-            ),
-          ],
-        ),
       ),
     );
   }

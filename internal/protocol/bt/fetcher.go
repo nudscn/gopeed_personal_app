@@ -31,6 +31,11 @@ var (
 	closeFunc func()
 )
 
+const (
+	btMetadataResolveTimeout = 45 * time.Second
+	btMetadataLogInterval    = 10 * time.Second
+)
+
 type Fetcher struct {
 	ctl    *controller.Controller
 	config *config
@@ -313,6 +318,18 @@ func (f *Fetcher) Upload() (err error) {
 	return f.addTorrent(f.meta.Req, true)
 }
 
+func (f *Fetcher) logInfo(format string, args ...any) {
+	if f.ctl != nil && f.ctl.Logger != nil {
+		f.ctl.Logger.Info().Msgf(format, args...)
+	}
+}
+
+func (f *Fetcher) logWarn(format string, args ...any) {
+	if f.ctl != nil && f.ctl.Logger != nil {
+		f.ctl.Logger.Warn().Msgf(format, args...)
+	}
+}
+
 func (f *Fetcher) doUpload(fromUpload bool) {
 	if !f.torrentUpload.CompareAndSwap(false, true) {
 		return
@@ -456,37 +473,107 @@ func (f *Fetcher) addTorrent(req *base.Request, fromUpload bool) (err error) {
 	if err != nil {
 		return
 	}
+	f.logInfo("bt: torrent added, magnet=%t hash=%s", schema == "MAGNET", f.torrent.InfoHash().String())
 
 	// Do not add external tracker to a private torrent.
+	trackerList := f.collectTrackers(req)
 	if !privateTorrent {
-		// use map to deduplicate
-		trackers := make(map[string]bool)
-		if req.Extra != nil {
-			extra := req.Extra.(*bt.ReqExtra)
-			if len(extra.Trackers) > 0 {
-				for _, tracker := range extra.Trackers {
-					trackers[tracker] = true
-				}
-			}
-		}
-		if len(f.config.Trackers) > 0 {
-			for _, tracker := range f.config.Trackers {
-				trackers[tracker] = true
-			}
-		}
-		if len(trackers) > 0 {
+		if len(trackerList) > 0 {
 			announceList := make([][]string, 0)
-			for tracker := range trackers {
+			for _, tracker := range trackerList {
 				announceList = append(announceList, []string{tracker})
 			}
 			f.torrent.AddTrackers(announceList)
+			f.logInfo("bt: injected %d trackers for hash=%s", len(trackerList), f.torrent.InfoHash().String())
+		} else {
+			f.logWarn("bt: no extra trackers available for hash=%s; relying on magnet peers/DHT only", f.torrent.InfoHash().String())
 		}
 	}
-	<-f.torrent.GotInfo()
+	if err = f.waitForMetadata(schema == "MAGNET", trackerList); err != nil {
+		return err
+	}
 	f.torrentReady.Store(true)
 
 	go f.doUpload(fromUpload)
 	return
+}
+
+func (f *Fetcher) collectTrackers(req *base.Request) []string {
+	trackers := make(map[string]struct{})
+	if req != nil && req.Extra != nil {
+		extra := req.Extra.(*bt.ReqExtra)
+		for _, tracker := range extra.Trackers {
+			if tracker != "" {
+				trackers[tracker] = struct{}{}
+			}
+		}
+	}
+	if f.config != nil {
+		for _, tracker := range f.config.Trackers {
+			if tracker != "" {
+				trackers[tracker] = struct{}{}
+			}
+		}
+	}
+	result := make([]string, 0, len(trackers))
+	for tracker := range trackers {
+		result = append(result, tracker)
+	}
+	return result
+}
+
+func (f *Fetcher) waitForMetadata(isMagnet bool, trackerList []string) error {
+	startedAt := time.Now()
+	gotInfoCh := f.torrent.GotInfo()
+	ticker := time.NewTicker(btMetadataLogInterval)
+	defer ticker.Stop()
+	timeout := time.NewTimer(btMetadataResolveTimeout)
+	defer timeout.Stop()
+	hash := f.torrent.InfoHash().String()
+
+	for {
+		select {
+		case <-f.torrentDropCtx.Done():
+			return context.Canceled
+		case <-gotInfoCh:
+			stats := f.torrentStats()
+			f.logInfo(
+				"bt: metadata ready, hash=%s wait=%s files=%d peers=%d activePeers=%d seeders=%d",
+				hash,
+				time.Since(startedAt).Round(time.Second),
+				len(f.torrent.Files()),
+				stats.TotalPeers,
+				stats.ActivePeers,
+				stats.ConnectedSeeders,
+			)
+			return nil
+		case <-ticker.C:
+			stats := f.torrentStats()
+			f.logInfo(
+				"bt: waiting for metadata, magnet=%t hash=%s wait=%s trackers=%d peers=%d activePeers=%d seeders=%d",
+				isMagnet,
+				hash,
+				time.Since(startedAt).Round(time.Second),
+				len(trackerList),
+				stats.TotalPeers,
+				stats.ActivePeers,
+				stats.ConnectedSeeders,
+			)
+		case <-timeout.C:
+			stats := f.torrentStats()
+			err := fmt.Errorf(
+				"BT metadata timeout after %s (trackers=%d, peers=%d, activePeers=%d, seeders=%d). Try a different network, a .torrent file, or more working trackers",
+				btMetadataResolveTimeout.Round(time.Second),
+				len(trackerList),
+				stats.TotalPeers,
+				stats.ActivePeers,
+				stats.ConnectedSeeders,
+			)
+			f.logWarn("bt: metadata timeout, hash=%s trackers=%d peers=%d activePeers=%d seeders=%d", hash, len(trackerList), stats.TotalPeers, stats.ActivePeers, stats.ConnectedSeeders)
+			f.safeDrop()
+			return err
+		}
+	}
 }
 
 func (f *Fetcher) seedRadio() float64 {

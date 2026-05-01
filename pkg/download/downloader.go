@@ -355,6 +355,7 @@ func (d *Downloader) parseFm(url string) (fetcher.FetcherManager, error) {
 
 func (d *Downloader) setupFetcher(fm fetcher.FetcherManager, fetcher fetcher.Fetcher) {
 	ctl := controller.NewController()
+	ctl.Logger = d.Logger
 	ctl.GetConfig = func(v any) {
 		d.getProtocolConfig(fm.Name(), v)
 	}

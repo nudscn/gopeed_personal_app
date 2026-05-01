@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:toggle_switch/toggle_switch.dart';
 
+import '../constants/fork_config.dart';
 import '../../util/message.dart';
 import '../../util/util.dart';
 
@@ -135,7 +136,7 @@ class _DirectorySelectorState extends State<DirectorySelector> {
       // For the sake of user experience, it is decided to only support selecting the application's internal directory and the system download directory. Also, a test for file write permission is performed when selecting the system download directory. If it cannot be written, selection is not allowed.
       if (Util.isAndroid() && widget.showAndoirdToggle) {
         final isSwitchToDownloadDir =
-            widget.controller.text.endsWith('/Gopeed');
+            widget.controller.text.endsWith('/$appDownloadFolderName');
 
         return ToggleSwitch(
           initialLabelIndex: isSwitchToDownloadDir ? 1 : 0,
@@ -153,7 +154,7 @@ class _DirectorySelectorState extends State<DirectorySelector> {
             } else {
               updateDirectorySelection(
                 widget.controller,
-                '${(await DownloadsPath.downloadsDirectory())!.path}/Gopeed',
+                '${(await DownloadsPath.downloadsDirectory())!.path}/$appDownloadFolderName',
                 onChanged: widget.onEditComplete,
               );
             }
@@ -184,7 +185,8 @@ class _DirectorySelectorState extends State<DirectorySelector> {
             // Check write permission
             final fileRandomeName =
                 "test_${DateTime.now().millisecondsSinceEpoch}.tmp";
-            final testFile = File('$downloadDir/Gopeed/$fileRandomeName');
+            final testFile =
+                File('$downloadDir/$appDownloadFolderName/$fileRandomeName');
             try {
               await testFile.create(recursive: true);
               await testFile.writeAsString('test');

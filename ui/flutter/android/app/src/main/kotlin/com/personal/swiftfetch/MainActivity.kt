@@ -1,4 +1,4 @@
-package com.gopeed.gopeed
+package com.personal.swiftfetch
 
 import androidx.annotation.NonNull
 import com.gopeed.libgopeed.Libgopeed
@@ -8,7 +8,7 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 
 class MainActivity : FlutterActivity() {
-    private val CHANNEL = "gopeed.com/libgopeed"
+    private val channel = "swiftfetch.app/libgopeed"
 
     override fun configureFlutterEngine(@NonNull flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -16,7 +16,7 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger.makeBackgroundTaskQueue()
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            CHANNEL,
+            channel,
             StandardMethodCodec.INSTANCE,
             taskQueue
         ).setMethodCallHandler { call, result ->
@@ -40,5 +40,4 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
-
 }

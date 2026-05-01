@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:app_links/app_links.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:get/get.dart';
@@ -27,11 +28,10 @@ import '../../../../database/database.dart';
 import '../../../../database/entity.dart';
 import '../../../../i18n/message.dart';
 import '../../../../main.dart';
-import '../../../../util/github_mirror.dart';
+import '../../../../app/constants/fork_config.dart';
 import '../../../../util/locale_manager.dart';
 import '../../../../util/log_util.dart';
 import '../../../../util/package_info.dart';
-import '../../../../util/updater.dart';
 import '../../../../util/util.dart';
 import '../../../routes/app_pages.dart';
 import '../../../rpc/host_rpc_service.dart';
@@ -41,23 +41,8 @@ import '../../../services/notification_service.dart';
 
 const unixSocketPath = 'gopeed.sock';
 
-const allTrackerSubscribeUrls = [
-  'https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all.txt',
-  'https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all_http.txt',
-  'https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all_https.txt',
-  'https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all_ip.txt',
-  'https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all_udp.txt',
-  'https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_all_ws.txt',
-  'https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt',
-  'https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best_ip.txt',
-  'https://raw.githubusercontent.com/XIU2/TrackersListCollection/master/all.txt',
-  'https://raw.githubusercontent.com/XIU2/TrackersListCollection/master/best.txt',
-  'https://raw.githubusercontent.com/XIU2/TrackersListCollection/master/http.txt',
-];
-final allTrackerSubscribeUrlCdns = {
-  for (var v in allTrackerSubscribeUrls)
-    v: githubMirrorUrls(v, MirrorType.githubSource)
-};
+const allTrackerSubscribeUrls = <String>[];
+const allTrackerSubscribeUrlCdns = <String, List<String>>{};
 
 /// Represents a task that is pending URL update via listen mode.
 class PendingUpdateTask {
@@ -116,8 +101,6 @@ class AppController extends GetxController with WindowListener, TrayListener {
     _initLaunchAtStartup().onError((error, stackTrace) =>
         logger.w("initLaunchAtStartup error", error, stackTrace));
 
-    _initCheckUpdate().onError((error, stackTrace) =>
-        logger.w("initCheckUpdate error", error, stackTrace));
   }
 
   @override
@@ -293,16 +276,17 @@ class AppController extends GetxController with WindowListener, TrayListener {
           await Get.rootDelegate.offAndToNamed(Routes.SETTING),
         },
       ),
-      MenuItem.separator(),
+      if (appDonateUrl.isNotEmpty) MenuItem.separator(),
+      if (appDonateUrl.isNotEmpty)
+        MenuItem(
+          label: 'donate'.tr,
+          onClick: (menuItem) => {
+            launchUrl(Uri.parse(appDonateUrl),
+                mode: LaunchMode.externalApplication)
+          },
+        ),
       MenuItem(
-        label: 'donate'.tr,
-        onClick: (menuItem) => {
-          launchUrl(Uri.parse("https://gopeed.com/docs/donate"),
-              mode: LaunchMode.externalApplication)
-        },
-      ),
-      MenuItem(
-        label: '${"version".tr}（${packageInfo.version}）',
+        label: '${"version".tr}: ${packageInfo.version}',
       ),
       MenuItem.separator(),
       MenuItem(
@@ -318,8 +302,7 @@ class AppController extends GetxController with WindowListener, TrayListener {
       ),
     ]);
     if (!Util.isLinux()) {
-      // Linux seems not support setToolTip, refer to: https://github.com/GopeedLab/gopeed/issues/241
-      await trayManager.setToolTip('Gopeed');
+      await trayManager.setToolTip(appDisplayName);
     }
     await trayManager.setContextMenu(menu);
     trayManager.addListener(this);
@@ -370,7 +353,7 @@ class AppController extends GetxController with WindowListener, TrayListener {
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'gopeed_service',
-        channelName: 'Gopeed Background Service',
+        channelName: '$appDisplayName Background Service',
         channelImportance: NotificationChannelImportance.LOW,
         showWhen: true,
         priority: NotificationPriority.LOW,
@@ -430,10 +413,14 @@ class AppController extends GetxController with WindowListener, TrayListener {
     }
 
     String path;
+    Object? reqExtra;
     if (uri.scheme == "magnet" ||
         uri.scheme == "http" ||
         uri.scheme == "https") {
       path = uri.toString();
+      if (uri.scheme == "magnet" && builtInBtTrackers.isNotEmpty) {
+        reqExtra = ReqExtraBt(trackers: builtInBtTrackers).toJson();
+      }
     } else if (uri.scheme == "file") {
       path =
           Util.isWindows() ? Uri.decodeFull(uri.path.substring(1)) : uri.path;
@@ -442,7 +429,7 @@ class AppController extends GetxController with WindowListener, TrayListener {
     }
     Get.rootDelegate.offAndToNamed(Routes.REDIRECT,
         arguments: RedirectArgs(Routes.CREATE,
-            arguments: CreateTask(req: Request(url: path))));
+            arguments: CreateTask(req: Request(url: path, extra: reqExtra))));
   }
 
   String runningAddress() {
@@ -480,17 +467,24 @@ class AppController extends GetxController with WindowListener, TrayListener {
   }
 
   Future<DownloaderConfig> loadDownloaderConfig() async {
+    var configChanged = false;
     try {
       downloaderConfig.value = await getConfig();
     } catch (e) {
       logger.w("load downloader config fail", e, StackTrace.current);
       downloaderConfig.value = DownloaderConfig();
     }
-    await _initDownloaderConfig();
+    configChanged = await _initDownloaderConfig();
+    if (configChanged) {
+      await saveConfig();
+    }
     return downloaderConfig.value;
   }
 
   Future<void> trackerUpdate() async {
+    if (!enableOnlineTrackerSubscriptions) {
+      return;
+    }
     final btExtConfig = downloaderConfig.value.extra.bt;
     final result = <String>[];
     for (var u in btExtConfig.trackerSubscribeUrls) {
@@ -517,17 +511,25 @@ class AppController extends GetxController with WindowListener, TrayListener {
     await saveConfig();
   }
 
-  refreshTrackers() {
+  bool refreshTrackers() {
     final btConfig = downloaderConfig.value.protocolConfig.bt;
     final btExtConfig = downloaderConfig.value.extra.bt;
-    btConfig.trackers.clear();
-    btConfig.trackers.addAll(btExtConfig.subscribeTrackers);
-    btConfig.trackers.addAll(btExtConfig.customTrackers);
-    // remove duplicate
-    btConfig.trackers.toSet().toList();
+    final nextTrackers = <String>{
+      ...builtInBtTrackers,
+      ...btExtConfig.subscribeTrackers,
+      ...btExtConfig.customTrackers,
+    }.toList();
+    if (listEquals(btConfig.trackers, nextTrackers)) {
+      return false;
+    }
+    btConfig.trackers = nextTrackers;
+    return true;
   }
 
   Future<void> _initTrackerUpdate() async {
+    if (!enableOnlineTrackerSubscriptions) {
+      return;
+    }
     final btExtConfig = downloaderConfig.value.extra.bt;
     final lastUpdateTime = btExtConfig.lastTrackerUpdateTime;
     // if last update time is null or more than 1 day, update trackers
@@ -555,26 +557,34 @@ class AppController extends GetxController with WindowListener, TrayListener {
     return ls.convert(resp.data!).where((e) => e.isNotEmpty).toList();
   }
 
-  _initDownloaderConfig() async {
+  Future<bool> _initDownloaderConfig() async {
     final config = downloaderConfig.value;
     final extra = config.extra;
+    var configChanged = false;
     if (extra.themeMode.isEmpty) {
       extra.themeMode = ThemeMode.dark.name;
+      configChanged = true;
     }
     if (extra.locale.isEmpty) {
       final systemLocale = getLocaleKey(PlatformDispatcher.instance.locale);
       extra.locale = messages.keys.containsKey(systemLocale)
           ? systemLocale
           : getLocaleKey(fallbackLocale);
+      configChanged = true;
     }
     if (extra.bt.trackerSubscribeUrls.isEmpty) {
-      // default select all tracker subscribe urls
-      extra.bt.trackerSubscribeUrls.addAll(allTrackerSubscribeUrls);
+      if (extra.bt.autoUpdateTrackers || extra.bt.subscribeTrackers.isNotEmpty) {
+        configChanged = true;
+      }
+      extra.bt.autoUpdateTrackers = false;
+      extra.bt.trackerSubscribeUrls.clear();
+      extra.bt.subscribeTrackers.clear();
     }
 
     final proxy = config.proxy;
     if (proxy.scheme.isEmpty) {
       proxy.scheme = 'http';
+      configChanged = true;
     }
 
     if (config.downloadDir.isEmpty) {
@@ -588,17 +598,28 @@ class AppController extends GetxController with WindowListener, TrayListener {
       } else {
         config.downloadDir = './';
       }
+      configChanged = true;
     }
 
     // Initialize default download categories if empty
     if (extra.downloadCategories.isEmpty) {
       _initDefaultDownloadCategories();
+      configChanged = true;
     }
 
-    // Initialize default GitHub mirrors if empty
-    if (extra.githubMirror.mirrors.isEmpty) {
-      _initDefaultGithubMirrors();
+    if (extra.githubMirror.enabled != enableGithubMirrors) {
+      extra.githubMirror.enabled = enableGithubMirrors;
+      configChanged = true;
     }
+    // Initialize default GitHub mirrors if empty
+    if (enableGithubMirrors && extra.githubMirror.mirrors.isEmpty) {
+      _initDefaultGithubMirrors();
+      configChanged = true;
+    }
+    if (refreshTrackers()) {
+      configChanged = true;
+    }
+    return configChanged;
   }
 
   void _initDefaultDownloadCategories() {
@@ -637,20 +658,7 @@ class AppController extends GetxController with WindowListener, TrayListener {
 
   void _initDefaultGithubMirrors() {
     final extra = downloaderConfig.value.extra;
-
-    // Add default built-in GitHub mirrors
-    extra.githubMirror.mirrors = [
-      GithubMirror(
-        type: GithubMirrorType.jsdelivr,
-        url: 'https://fastly.jsdelivr.net/gh',
-        isBuiltIn: true,
-      ),
-      GithubMirror(
-        type: GithubMirrorType.ghProxy,
-        url: 'https://fastgit.cc',
-        isBuiltIn: true,
-      ),
-    ];
+    extra.githubMirror.mirrors = [];
   }
 
   Future<void> _initLaunchAtStartup() async {
@@ -664,17 +672,6 @@ class AppController extends GetxController with WindowListener, TrayListener {
     autoStartup.value = await launchAtStartup.isEnabled();
   }
 
-  Future<void> _initCheckUpdate() async {
-    // Check if auto check update is enabled
-    if (!downloaderConfig.value.extra.notifyWhenNewVersion) {
-      return;
-    }
-
-    final versionInfo = await checkUpdate();
-    if (versionInfo != null) {
-      await showUpdateDialog(Get.context!, versionInfo);
-    }
-  }
 
   Future<void> saveConfig() async {
     Database.instance.saveStartConfig(StartConfigEntity(

@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../api/api.dart';
 import '../../api/model/task.dart';
+import '../constants/fork_config.dart';
 import '../../util/util.dart';
 import '../modules/app/controllers/app_controller.dart';
 
@@ -55,8 +56,8 @@ class NotificationService extends GetxService {
 
     final WindowsInitializationSettings initializationSettingsWindows =
         WindowsInitializationSettings(
-      appName: 'Gopeed',
-      appUserModelId: 'com.gopeed.gopeed',
+      appName: appDisplayName,
+      appUserModelId: appWindowsUserModelId,
       guid: '3c1bf3f4-3d91-4eaa-a33f-8705e71cf1ce', // unique guid
       iconPath: windowsIconPath,
     );

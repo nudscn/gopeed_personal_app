@@ -9,7 +9,7 @@ import Libgopeed
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
         let controller : FlutterViewController = window?.rootViewController as! FlutterViewController
-        let batteryChannel = FlutterMethodChannel(name: "gopeed.com/libgopeed",
+        let batteryChannel = FlutterMethodChannel(name: "swiftfetch.app/libgopeed",
                                                   binaryMessenger: controller.binaryMessenger)
         batteryChannel.setMethodCallHandler({
             (call: FlutterMethodCall, result: @escaping FlutterResult) -> Void in

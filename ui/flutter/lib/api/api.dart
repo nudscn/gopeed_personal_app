@@ -153,6 +153,12 @@ Future<List<Task>> getTasks(List<Status> statuses) async {
       (data) => (data as List).map((e) => Task.fromJson(e)).toList());
 }
 
+Future<BtTaskStats> getTaskStats(String id) async {
+  return _parse<BtTaskStats>(
+      () => _client.dio.get("/api/v1/tasks/$id/stats"),
+      (data) => BtTaskStats.fromJson(Map<String, dynamic>.from(data)));
+}
+
 Future<void> pauseTask(String id) async {
   return _parse(() => _client.dio.put("api/v1/tasks/$id/pause"), null);
 }

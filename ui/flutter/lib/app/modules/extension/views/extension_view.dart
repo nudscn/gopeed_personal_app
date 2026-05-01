@@ -5,12 +5,10 @@ import 'package:flutter_form_builder/flutter_form_builder.dart';
 import 'package:form_builder_validators/form_builder_validators.dart';
 import 'package:get/get.dart';
 import 'package:rounded_loading_button_plus/rounded_loading_button.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../api/api.dart';
 import '../../../../api/model/extension.dart';
 import '../../../../api/model/install_extension.dart';
-import '../../../../api/model/store_extension.dart';
 import '../../../../api/model/update_extension_settings.dart';
 import '../../../../util/message.dart';
 import '../../../../util/util.dart';
@@ -18,19 +16,16 @@ import '../../../views/icon_button_loading.dart';
 import '../../../views/responsive_builder.dart';
 import '../controllers/extension_controller.dart';
 import 'extension_card.dart';
-import 'extension_detail_view.dart';
 
 class ExtensionView extends GetView<ExtensionController> {
   ExtensionView({Key? key}) : super(key: key);
 
   final _installUrlController = TextEditingController();
-  final _searchController = TextEditingController();
   final _installBtnController = IconButtonLoadingController();
 
   Future<void> _doInstall() async {
     final url = _installUrlController.text.trim();
     if (url.isEmpty) {
-      controller.tryOpenDevMode();
       return;
     }
     if (controller.busyExtensionIds
@@ -39,7 +34,7 @@ class ExtensionView extends GetView<ExtensionController> {
     }
     _installBtnController.start();
     try {
-      await controller.installFromUrl(url);
+      await controller.installFromUrl(url, devInstall: true);
       showMessage('tip'.tr, 'extensionInstallSuccess'.tr);
     } catch (e) {
       showErrorMessage(e);
@@ -76,55 +71,39 @@ class ExtensionView extends GetView<ExtensionController> {
       body: SafeArea(
         child: Obx(
           () => RefreshIndicator(
-            onRefresh: controller.loadInitialData,
+            onRefresh: () => controller.loadInstalled(refreshUpdates: false),
             child: ListView(
               padding: EdgeInsets.symmetric(
                 horizontal: ResponsiveBuilder.isNarrow(context) ? 16 : 24,
                 vertical: 20,
               ),
               children: [
-                _buildMarketToolbar(context),
-                const SizedBox(height: 12),
-                _buildFilterBar(context),
+                Row(
+                  children: [
+                    Text(
+                      'extensionInstalledSection'.tr,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: controller.toggleInstallTools,
+                      icon: const Icon(Icons.folder_open),
+                      label: Text('extensionLoadLocal'.tr),
+                    ),
+                    IconButton(
+                      tooltip: 'update'.tr,
+                      onPressed: () =>
+                          controller.loadInstalled(refreshUpdates: false),
+                      icon: const Icon(Icons.refresh),
+                    ),
+                  ],
+                ),
                 if (controller.showInstallTools.value) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   _buildInstallPanel(context),
                 ],
                 const SizedBox(height: 12),
-                _buildUnifiedGrid(context),
-                if (controller.listFilter.value == ExtensionListFilter.market &&
-                    controller.storePagination.value?.hasNext == true) ...[
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.center,
-                    child: OutlinedButton.icon(
-                      onPressed: controller.loadingMoreStore.value
-                          ? null
-                          : controller.loadMoreStore,
-                      icon: controller.loadingMoreStore.value
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.expand_more),
-                      label: Text('extensionLoadMore'.tr),
-                    ),
-                  ),
-                ],
-                if (controller.listFilter.value == ExtensionListFilter.market &&
-                    controller.storePagination.value != null &&
-                    controller.storeExtensions.isNotEmpty &&
-                    controller.storePagination.value!.hasNext == false) ...[
-                  const SizedBox(height: 12),
-                  Center(
-                    child: Text(
-                      'extensionNoMore'.tr,
-                      style: Get.textTheme.bodySmall
-                          ?.copyWith(color: Get.theme.hintColor),
-                    ),
-                  ),
-                ],
+                _buildInstalledGrid(context),
               ],
             ),
           ),
@@ -143,9 +122,9 @@ class ExtensionView extends GetView<ExtensionController> {
                 controller: _installUrlController,
                 decoration: InputDecoration(
                   isDense: true,
-                  labelText: 'extensionInstallUrl'.tr,
-                  hintText: 'https://github.com/author/repo',
-                  border: const OutlineInputBorder(),
+                  labelText: 'extensionLoadLocal'.tr,
+                  hintText: 'D:\\path\\to\\extension',
+                  border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 8),
@@ -157,14 +136,12 @@ class ExtensionView extends GetView<ExtensionController> {
                     onPressed: _doInstall,
                     icon: const Icon(Icons.download),
                   ),
-                  if (controller.devMode.value && Util.isDesktop()) ...[
-                    const SizedBox(width: 8),
-                    IconButton(
-                      tooltip: 'extensionLoadLocal'.tr,
-                      onPressed: _installFromFolder,
-                      icon: const Icon(Icons.folder_open),
-                    ),
-                  ]
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'extensionLoadLocal'.tr,
+                    onPressed: _installFromFolder,
+                    icon: const Icon(Icons.folder_open),
+                  ),
                 ],
               ),
             ],
@@ -176,9 +153,9 @@ class ExtensionView extends GetView<ExtensionController> {
                   controller: _installUrlController,
                   decoration: InputDecoration(
                     isDense: true,
-                    labelText: 'extensionInstallUrl'.tr,
-                    hintText: 'https://github.com/author/repo',
-                    border: const OutlineInputBorder(),
+                    labelText: 'extensionLoadLocal'.tr,
+                    hintText: 'D:\\path\\to\\extension',
+                    border: OutlineInputBorder(),
                   ),
                 ),
               ),
@@ -188,225 +165,28 @@ class ExtensionView extends GetView<ExtensionController> {
                 onPressed: _doInstall,
                 icon: const Icon(Icons.download),
               ),
-              if (controller.devMode.value && Util.isDesktop()) ...[
-                const SizedBox(width: 8),
-                IconButton(
-                  tooltip: 'extensionLoadLocal'.tr,
-                  onPressed: _installFromFolder,
-                  icon: const Icon(Icons.folder_open),
-                ),
-              ],
-            ],
-          );
-  }
-
-  Widget _buildMarketToolbar(BuildContext context) {
-    final narrow = ResponsiveBuilder.isNarrow(context);
-    InputDecoration decoration() {
-      return const InputDecoration(
-        hintText: '搜索扩展...',
-        hintStyle: TextStyle(fontSize: 13),
-      );
-    }
-
-    return narrow
-        ? Column(
-            children: [
-              TextField(
-                controller: _searchController,
-                textInputAction: TextInputAction.search,
-                onSubmitted: controller.searchStore,
-                decoration: decoration().copyWith(
-                  suffixIcon: IconButton(
-                    onPressed: () =>
-                        controller.searchStore(_searchController.text),
-                    icon: const Icon(Icons.search_rounded),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Flexible(child: _buildSortTabs(context)),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    tooltip: 'update'.tr,
-                    onPressed: controller.refreshStore,
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
-              ),
-            ],
-          )
-        : Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      textInputAction: TextInputAction.search,
-                      onSubmitted: controller.searchStore,
-                      decoration: decoration().copyWith(
-                        suffixIcon: IconButton(
-                          onPressed: () =>
-                              controller.searchStore(_searchController.text),
-                          icon: const Icon(Icons.search_rounded),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _buildSortTabs(context),
-                  IconButton(
-                    tooltip: 'update'.tr,
-                    onPressed: controller.refreshStore,
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: 'extensionLoadLocal'.tr,
+                onPressed: _installFromFolder,
+                icon: const Icon(Icons.folder_open),
               ),
             ],
           );
   }
 
-  Widget _buildSortTabs(BuildContext context) {
-    Widget tab(StoreExtensionSort sort, String label) {
-      final selected = controller.storeSort.value == sort;
-      return InkWell(
-        borderRadius: BorderRadius.circular(7),
-        onTap: () => controller.changeSort(sort),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(7),
-            color: selected
-                ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.12)
-                : Colors.transparent,
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              fontSize: 12,
-              height: 1.0,
-              color: selected
-                  ? Theme.of(context).colorScheme.primary
-                  : Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.color
-                      ?.withValues(alpha: 0.82),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 310),
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.35),
-        border: Border.all(
-          color: Theme.of(context).dividerColor.withValues(alpha: 0.45),
-        ),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          tab(StoreExtensionSort.stars, 'extensionSortStars'.tr),
-          tab(StoreExtensionSort.installs, 'extensionSortInstalls'.tr),
-          tab(StoreExtensionSort.updated, 'extensionSortUpdated'.tr),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilterBar(BuildContext context) {
-    final narrow = ResponsiveBuilder.isNarrow(context);
-    Widget option(ExtensionListFilter filter, String text) {
-      final selected = controller.listFilter.value == filter;
-      return InkWell(
-        onTap: () => controller.changeFilter(filter),
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            color: selected
-                ? Get.theme.colorScheme.primary.withValues(alpha: 0.14)
-                : Colors.transparent,
-          ),
-          child: Text(
-            text,
-            style: TextStyle(
-              color: selected ? Get.theme.colorScheme.primary : null,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            ),
-          ),
-        ),
-      );
-    }
-
-    final left = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        option(ExtensionListFilter.market, 'extensionFilterMarket'.tr),
-        const SizedBox(width: 8),
-        option(ExtensionListFilter.installed, 'extensionFilterInstalled'.tr),
-      ],
-    );
-
-    final right = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        TextButton.icon(
-          onPressed: controller.toggleInstallTools,
-          icon: const Icon(Icons.link),
-          label: Text('extensionManualInstall'.tr),
-        ),
-        const SizedBox(width: 8),
-        TextButton.icon(
-          onPressed: () =>
-              launchUrl(Uri.parse('https://gopeed.com/docs/dev-extension')),
-          icon: const Icon(Icons.menu_book_outlined),
-          label: Text('extensionDevelop'.tr),
-        ),
-      ],
-    );
-
-    if (narrow) {
-      return Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        alignment: WrapAlignment.spaceBetween,
-        children: [left, right],
-      );
-    }
-
-    return Row(
-      children: [
-        left,
-        const Spacer(),
-        right,
-      ],
-    );
-  }
-
-  Widget _buildUnifiedGrid(BuildContext context) {
-    final items = controller.displayItems;
-    final loading =
-        controller.loadingInstalled.value || controller.loadingStore.value;
+  Widget _buildInstalledGrid(BuildContext context) {
+    final items = controller.installedExtensions
+        .map((ext) => ExtensionListItem(installed: ext))
+        .toList();
+    final loading = controller.loadingInstalled.value;
     if (loading && items.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
     if (items.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 24),
-        child: Text('extensionStoreEmpty'.tr),
+        child: Text('extensionInstalledEmpty'.tr),
       );
     }
 
@@ -433,90 +213,27 @@ class ExtensionView extends GetView<ExtensionController> {
             crossAxisSpacing: 10,
             mainAxisSpacing: 10,
           ),
-          itemBuilder: (context, index) => _buildUnifiedCard(items[index]),
+          itemBuilder: (context, index) {
+            final item = items[index];
+            final installed = item.installed!;
+            final busy = controller.busyExtensionIds.contains(item.id);
+            return ExtensionCard(
+              item: item,
+              busy: busy,
+              onTap: null,
+              onToggle: (value) async {
+                try {
+                  await controller.toggleExtension(installed, value);
+                } catch (e) {
+                  showErrorMessage(e);
+                }
+              },
+              onOpenSetting:
+                  installed.settings?.isNotEmpty == true ? () => _showSettingDialog(installed) : null,
+              onDelete: () => _showDeleteDialog(installed),
+            );
+          },
         );
-      },
-    );
-  }
-
-  Widget _buildUnifiedCard(ExtensionListItem item) {
-    final installed = item.installed;
-    final store = item.store;
-    final canUpdate = controller.canUpdateItem(item);
-    final busy = controller.busyExtensionIds.contains(item.id);
-
-    return ExtensionCard(
-      item: item,
-      busy: busy,
-      canUpdate: canUpdate,
-      onTap: store != null ? () => _showExtensionDrawer(item) : null,
-      onToggle: installed == null
-          ? null
-          : (value) async {
-              try {
-                await controller.toggleExtension(installed, value);
-              } catch (e) {
-                showErrorMessage(e);
-              }
-            },
-      onOpenSetting: installed != null && installed.settings?.isNotEmpty == true
-          ? () => _showSettingDialog(installed)
-          : null,
-      onUpdate: installed != null && canUpdate
-          ? () async {
-              try {
-                await controller.upgradeExtension(installed);
-                showMessage('tip'.tr, 'extensionUpdateSuccess'.tr);
-              } catch (e) {
-                showErrorMessage(e);
-              }
-            }
-          : null,
-      onDelete: installed != null ? () => _showDeleteDialog(installed) : null,
-      onInstall: !item.isInstalled && store != null
-          ? () async {
-              try {
-                await controller.installFromStore(store);
-                showMessage('tip'.tr, 'extensionInstallSuccess'.tr);
-              } catch (e) {
-                showErrorMessage(e);
-              }
-            }
-          : null,
-    );
-  }
-
-  Future<void> _showExtensionDrawer(ExtensionListItem item) async {
-    final store = item.store;
-    if (store == null) return;
-    await showGeneralDialog(
-      context: Get.context!,
-      barrierDismissible: true,
-      barrierLabel: 'close',
-      barrierColor: Colors.black54,
-      transitionDuration: const Duration(milliseconds: 180),
-      pageBuilder: (context, animation, secondaryAnimation) {
-        return Align(
-          alignment: Alignment.centerRight,
-          child: Material(
-            child: SizedBox(
-              width: (MediaQuery.of(context).size.width * 0.5)
-                  .clamp(320.0, 1200.0),
-              child: ExtensionDetailDrawer(
-                extension: store,
-                installed: item.installed,
-                onClose: () => Navigator.of(context).pop(),
-              ),
-            ),
-          ),
-        );
-      },
-      transitionBuilder: (context, animation, secondaryAnimation, child) {
-        final offset = Tween<Offset>(
-          begin: const Offset(1, 0),
-          end: Offset.zero,
-        ).animate(animation);
-        return SlideTransition(position: offset, child: child);
       },
     );
   }

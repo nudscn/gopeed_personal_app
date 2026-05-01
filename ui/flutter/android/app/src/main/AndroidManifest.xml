@@ -16,7 +16,7 @@
         android:requestLegacyExternalStorage="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:label="Gopeed"
+        android:label="SwiftFetch"
         android:extractNativeLibs="true">
         <activity
             android:name=".MainActivity"
@@ -71,7 +71,7 @@
                     android:scheme="magnet" />
             </intent-filter>
             <!-- Handle http/https URLs with common downloadable mimeTypes -->
-            <intent-filter android:label="Gopeed">
+            <intent-filter android:label="SwiftFetch">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />

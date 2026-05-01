@@ -2,6 +2,7 @@ package controller
 
 import (
 	"github.com/GopeedLab/gopeed/pkg/base"
+	"github.com/GopeedLab/gopeed/internal/logger"
 	"net/http"
 	"net/url"
 	"os"
@@ -9,6 +10,7 @@ import (
 )
 
 type Controller struct {
+	Logger    *logger.Logger
 	GetConfig func(v any)
 	GetProxy  func(requestProxy *base.RequestProxy) func(*http.Request) (*url.URL, error)
 	FileController

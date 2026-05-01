@@ -107,6 +107,32 @@ class TaskView extends GetView<TaskController> {
                       },
                     ),
                   ),
+                  if (selectTask.value?.protocol == Protocol.bt) ...[
+                    ListTile(
+                      title: Text('totalPeers'.tr),
+                      subtitle: Text(
+                        controller.selectedBtStats.value?.totalPeers
+                                .toString() ??
+                            '--',
+                      ),
+                    ),
+                    ListTile(
+                      title: Text('activePeers'.tr),
+                      subtitle: Text(
+                        controller.selectedBtStats.value?.activePeers
+                                .toString() ??
+                            '--',
+                      ),
+                    ),
+                    ListTile(
+                      title: Text('connectedSeeders'.tr),
+                      subtitle: Text(
+                        controller.selectedBtStats.value?.connectedSeeders
+                                .toString() ??
+                            '--',
+                      ),
+                    ),
+                  ],
                 ],
               )),
         ),

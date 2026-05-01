@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
 
+import '../../../constants/fork_config.dart';
 import '../../../views/responsive_builder.dart';
 import '../controllers/login_controller.dart';
 
@@ -92,7 +93,7 @@ class LoginView extends GetView<LoginController> {
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                'Gopeed',
+                                appDisplayName,
                                 style: Get.textTheme.headlineLarge?.copyWith(
                                   fontWeight: FontWeight.w900,
                                   color: Get.theme.colorScheme.onSurface,

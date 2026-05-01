@@ -75,3 +75,30 @@ class Progress {
 
   Map<String, dynamic> toJson() => _$ProgressToJson(this);
 }
+
+class BtTaskStats {
+  final int totalPeers;
+  final int activePeers;
+  final int connectedSeeders;
+  final int seedBytes;
+  final double seedRatio;
+  final int seedTime;
+
+  const BtTaskStats({
+    required this.totalPeers,
+    required this.activePeers,
+    required this.connectedSeeders,
+    required this.seedBytes,
+    required this.seedRatio,
+    required this.seedTime,
+  });
+
+  factory BtTaskStats.fromJson(Map<String, dynamic> json) => BtTaskStats(
+        totalPeers: (json['totalPeers'] as num?)?.toInt() ?? 0,
+        activePeers: (json['activePeers'] as num?)?.toInt() ?? 0,
+        connectedSeeders: (json['connectedSeeders'] as num?)?.toInt() ?? 0,
+        seedBytes: (json['seedBytes'] as num?)?.toInt() ?? 0,
+        seedRatio: (json['seedRatio'] as num?)?.toDouble() ?? 0,
+        seedTime: (json['seedTime'] as num?)?.toInt() ?? 0,
+      );
+}
